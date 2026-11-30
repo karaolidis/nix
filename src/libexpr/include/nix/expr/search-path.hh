@@ -1,10 +1,14 @@
 #pragma once
 ///@file
 
+#include <filesystem>
 #include <optional>
+#include <variant>
 
 #include "nix/util/types.hh"
 #include "nix/util/comparator.hh"
+#include "nix/util/fun.hh"
+#include "nix/util/url.hh"
 
 namespace nix {
 
@@ -56,7 +60,7 @@ struct LookupPath
     /**
      * Parse a string into a `LookupPath`
      */
-    static LookupPath parse(const Strings & rawElems);
+    static LookupPath parse(const Strings & rawElems, const fun<bool(std::string_view)> & isHookScheme);
 };
 
 struct LookupPath::Prefix
@@ -82,11 +86,55 @@ struct LookupPath::Prefix
 struct LookupPath::Path
 {
     /**
-     * The location of a search path item, as a path or URL.
-     *
-     * @todo Maybe change this to `std::variant<SourcePath, URL>`.
+     * The location of a search path item, as a path or URL, as
+     * written.
      */
     std::string s;
+
+    /**
+     * Anything not of the other kinds: a path on the host file system.
+     */
+    struct PlainPath
+    {
+        std::filesystem::path path;
+    };
+
+    /**
+     * A `channel:` entry or URL, to download as a tarball.
+     */
+    struct PseudoUrl
+    {
+        std::string scheme;
+        std::string rest;
+
+        /**
+         * The URL to download: `channel:` entries map to the channel's
+         * tarball, other URLs are already one and are kept verbatim.
+         */
+        VerbatimURL url() const;
+    };
+
+    /**
+     * An entry whose scheme has a lookup path hook (see
+     * `EvalSettings::LookupPathHooks`), to look up when resolving it.
+     */
+    struct Hooked
+    {
+        std::string scheme;
+        std::string rest;
+    };
+
+    /**
+     * What `s` is, as parsed from it.
+     */
+    std::variant<PlainPath, PseudoUrl, Hooked> raw;
+
+    /**
+     * Parse `s`. It has a scheme if it has a `:` before any `/`.
+     *
+     * @param isHookScheme Whether a scheme has a lookup path hook.
+     */
+    static Path parse(std::string_view s, const fun<bool(std::string_view)> & isHookScheme);
 
     GENERATE_CMP(LookupPath::Path, me->s);
 };
@@ -102,7 +150,7 @@ struct LookupPath::Elem
     /**
      * Parse a string into a `LookupPath::Elem`
      */
-    static LookupPath::Elem parse(std::string_view rawElem);
+    static LookupPath::Elem parse(std::string_view rawElem, const fun<bool(std::string_view)> & isHookScheme);
 };
 
 } // namespace nix

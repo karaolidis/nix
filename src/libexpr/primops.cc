@@ -2253,7 +2253,8 @@ static void prim_findFile(EvalState & state, CallSite callSite, Value * const * 
         lookupPath.elements.emplace_back(
             LookupPath::Elem{
                 .prefix = LookupPath::Prefix{.s = std::move(prefix)},
-                .path = LookupPath::Path{.s = std::move(path)},
+                .path = LookupPath::Path::parse(
+                    path, [&](std::string_view scheme) { return state.settings.isLookupPathHookScheme(scheme); }),
             });
     }
 
