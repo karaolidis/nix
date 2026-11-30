@@ -52,6 +52,7 @@ struct SingleDerivedPath;
 enum RepairFlag : bool;
 struct MemorySourceAccessor;
 struct MountedSourceAccessor;
+struct AllowListSourceAccessor;
 
 namespace eval_cache {
 class EvalCache;
@@ -586,6 +587,12 @@ private:
         boost::
             concurrent_flat_map<std::string, std::shared_ptr<LookupPathResolvedState>, StringViewHash, std::equal_to<>>>
         lookupPathResolved;
+
+    /**
+     * Restricted mode's allow-list, which `rootFS` is wrapped in, or
+     * `nullptr` if not in restricted mode.
+     */
+    AllowListSourceAccessor * restrictedRootFS() const;
 
 public:
 

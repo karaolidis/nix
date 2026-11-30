@@ -410,7 +410,7 @@ EvalState::EvalState(
        restricted mode: pure eval only allows store paths, never
        arbitrary paths. Only plain paths get access here; the other
        kinds of entry are resolved lazily, when looked up. */
-    if (auto rootFS2 = rootFS.dynamic_pointer_cast<AllowListSourceAccessor>())
+    if (auto * rootFS2 = restrictedRootFS())
         for (auto & i : lookupPath.elements) {
             if (auto * plainPath = std::get_if<LookupPath::Path::PlainPath>(&i.path.raw)) {
                 /* As when it is looked up: not on the current drive,
@@ -459,6 +459,21 @@ EvalState::EvalState(
 }
 
 EvalState::~EvalState() {}
+
+AllowListSourceAccessor * EvalState::restrictedRootFS() const
+{
+    if (!settings.restrictEval)
+        return nullptr;
+    auto rootFS2 = rootFS.dynamic_pointer_cast<AllowListSourceAccessor>();
+    /* `rootFS` only has the allow-list if restricted mode was already
+       on when it was built. The setting can still be turned on later:
+       by a flake's `nixConfig`, or by `--restrict-eval` coming after a
+       flag such as `--inputs-from` that already needed the evaluator.
+       Refuse to carry on unrestricted. */
+    if (!rootFS2)
+        throw Error("'restrict-eval' was enabled after the evaluator was set up, so it cannot be enforced");
+    return rootFS2.get();
+}
 
 void EvalState::allowPath(const StorePath & storePath)
 {
@@ -529,7 +544,7 @@ void EvalState::checkURI(const std::string & uri0)
             auto canonPath = maybeRootCanonPath(path);
             if (!canonPath)
                 throw RestrictedPathError("access to URI '%s' is forbidden in restricted mode", uri0);
-            if (auto rootFS2 = rootFS.dynamic_pointer_cast<AllowListSourceAccessor>())
+            if (auto * rootFS2 = restrictedRootFS())
                 rootFS2->checkAccess(*canonPath);
             return;
         }
@@ -541,7 +556,7 @@ void EvalState::checkURI(const std::string & uri0)
             auto canonPath = maybeRootCanonPath(urlPathToPath(uri.path));
             if (!canonPath)
                 throw RestrictedPathError("access to URI '%s' is forbidden in restricted mode", uri0);
-            if (auto rootFS2 = rootFS.dynamic_pointer_cast<AllowListSourceAccessor>())
+            if (auto * rootFS2 = restrictedRootFS())
                 rootFS2->checkAccess(*canonPath);
             return;
         }
@@ -3403,8 +3418,9 @@ SourcePath EvalState::findFile(const LookupPath & lookupPath, const std::string_
 
         // Backward compatibility hack: throw an exception if access
         // to this path is not allowed.
-        if (auto accessor = res.accessor.dynamic_pointer_cast<FilteringSourceAccessor>())
-            accessor->checkAccess(res.path);
+        assert(res.accessor == rootFS);
+        if (auto * rootFS2 = restrictedRootFS())
+            rootFS2->checkAccess(res.path);
 
         // Cache negative lookups too.
         r.resolvedPaths->emplace(suffixPath, std::nullopt);
@@ -3459,8 +3475,9 @@ std::shared_ptr<EvalState::LookupPathResolvedState> EvalState::resolveLookupPath
 
                 // Backward compatibility hack: throw an exception if access
                 // to this path is not allowed.
-                if (auto accessor = path.accessor.dynamic_pointer_cast<FilteringSourceAccessor>())
-                    accessor->checkAccess(path.path);
+                assert(path.accessor == rootFS);
+                if (auto * rootFS2 = restrictedRootFS())
+                    rootFS2->checkAccess(path.path);
 
                 logWarning({.msg = HintFmt("Nix search path entry '%1%' does not exist, ignoring", value)});
                 return std::nullopt;
